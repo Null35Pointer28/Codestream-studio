@@ -1,65 +1,94 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { Play, Code2, LogIn, UserPlus, LogOut, User } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import AuthModal from '@/components/AuthModal';
+
+export default function WelcomePage() {
+  const [videoUrl, setVideoUrl] = useState('');
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [user, setUser] = useState<any>(null);
+  const router = useRouter();
+
+  // 1. Listen for user login/logout changes
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const handleLaunch = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!videoUrl) return;
+    const encodedUrl = encodeURIComponent(videoUrl);
+    router.push(`/workspace?video=${encodedUrl}`);
+  };
+
+  // 2. Function to handle Sign Out
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="min-h-screen bg-[#0a0a0a] text-slate-200 flex flex-col items-center justify-center p-6 font-sans relative overflow-hidden">
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-emerald-900/20 blur-[120px] rounded-full pointer-events-none"></div>
+
+      {/* Header with User Info and Logout */}
+      <div className="absolute top-8 right-8 flex gap-4 z-10">
+        {user ? (
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 bg-[#141414] px-4 py-2 rounded-xl border border-slate-800">
+              <User size={16} className="text-emerald-400" />
+              <span className="text-sm font-medium">{user.email}</span>
+            </div>
+            <button onClick={handleSignOut} className="flex items-center gap-2 text-slate-400 hover:text-red-400 transition-colors px-2">
+              <LogOut size={18} /> Sign Out
+            </button>
+          </div>
+        ) : (
+          <>
+            <button onClick={() => setIsAuthModalOpen(true)} className="flex items-center gap-2 text-slate-300 hover:text-emerald-400 font-medium px-4 py-2 transition-colors">
+              <LogIn size={18} /> Sign In
+            </button>
+            <button onClick={() => setIsAuthModalOpen(true)} className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2 rounded-xl font-semibold transition-all hover:-translate-y-1">
+              <UserPlus size={18} /> Sign Up
+            </button>
+          </>
+        )}
+      </div>
+
+      <div className="max-w-2xl w-full text-center space-y-10 z-10">
+        <div className="space-y-6">
+          <div className="flex justify-center">
+            <div className="bg-[#141414] border border-slate-800 p-5 rounded-3xl shadow-2xl">
+              <Code2 size={56} className="text-emerald-400" />
+            </div>
+          </div>
+          <h1 className="text-6xl font-extrabold tracking-tight text-white">CodeStream <span className="text-emerald-400">Studio</span></h1>
+          <p className="text-slate-400 text-lg max-w-lg mx-auto">Paste a YouTube link to start coding along with your favorite tutorials.</p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+
+        <form onSubmit={handleLaunch} className="space-y-4 max-w-xl mx-auto mt-8">
+          <input
+            type="text" placeholder="Paste YouTube Video Link here..."
+            className="w-full bg-[#141414] border border-slate-700 rounded-2xl px-6 py-5 text-lg text-white focus:outline-none focus:border-emerald-500 transition-all shadow-inner"
+            value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} required
+          />
+          <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-5 rounded-2xl text-lg flex items-center justify-center gap-3 transition-all hover:-translate-y-1 shadow-lg">
+            <Play size={22} fill="currentColor" /> Launch Workspace
+          </button>
+        </form>
+      </div>
+
+      <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
     </div>
   );
 }
