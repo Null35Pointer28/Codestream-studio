@@ -1,16 +1,52 @@
 "use client";
 
-import React, { useState, useEffect, Suspense, useRef } from 'react';
-import { useSearchParams } from 'next/navigation';
+import React, { 
+  useState, 
+  useEffect, 
+  Suspense, 
+  useRef 
+} from 'react';
+import { 
+  useSearchParams, 
+  useRouter 
+} from 'next/navigation';
 import Link from 'next/link';
-import { Group, Panel, Separator } from 'react-resizable-panels';
+import { 
+  Group, 
+  Panel, 
+  Separator 
+} from 'react-resizable-panels';
 import Editor from '@monaco-editor/react';
 import { supabase } from '@/lib/supabase';
 import { 
-  MessageSquare, Terminal, FileCode2, Play, Plus, Send, X, ChevronDown, 
-  User, Menu, Loader2, Trash2, Edit2, Download, 
-  Layout, Database, Palette, FileText, Globe, CheckSquare, Square, 
-  Sun, Moon, Monitor 
+  MessageSquare, 
+  Terminal, 
+  FileCode2, 
+  Play, 
+  Plus, 
+  Send, 
+  X, 
+  ChevronDown, 
+  User, 
+  Menu, 
+  Loader2, 
+  Trash2, 
+  Edit2, 
+  Download, 
+  Layout, 
+  Database, 
+  Palette, 
+  FileText, 
+  Globe, 
+  CheckSquare, 
+  Square, 
+  Sun, 
+  Moon, 
+  Monitor,
+  LogOut,
+  CheckCircle2,
+  AlertCircle,
+  Info
 } from 'lucide-react';
 
 const boilerplates: Record<string, string> = {
@@ -24,7 +60,16 @@ const boilerplates: Record<string, string> = {
   typescript: "const greeting: string = 'Hello World';\nconsole.log(greeting);"
 };
 
-const supportedLanguages = ["python", "cpp", "javascript", "html", "css", "java", "typescript", "sql"];
+const supportedLanguages = [
+  "python", 
+  "cpp", 
+  "javascript", 
+  "html", 
+  "css", 
+  "java", 
+  "typescript", 
+  "sql"
+];
 
 // Smart parser to extract the exact 11-character video ID
 const getYouTubeVideoId = (url: string) => {
@@ -50,6 +95,7 @@ const getFileIcon = (filename: string) => {
 
 function WorkspaceContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const [isDarkMode, setIsDarkMode] = useState(true);
   const [showMobileWarning, setShowMobileWarning] = useState(true);
   const [videoUrl, setVideoUrl] = useState<string>('');
@@ -62,6 +108,13 @@ function WorkspaceContent() {
 
   const [notes, setNotes] = useState('');
   const [user, setUser] = useState<any>(null);
+
+  // --- MODERN UI STATES ---
+  const [toast, setToast] = useState<{message: string, type: 'success' | 'error' | 'info'} | null>(null);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [showSaveNotesModal, setShowSaveNotesModal] = useState(false);
+  const [noteTitleInput, setNoteTitleInput] = useState("");
+  const [deleteConfirm, setDeleteConfirm] = useState<{table: string, id: string, title: string} | null>(null);
 
   const [renamingFile, setRenamingFile] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -103,6 +156,18 @@ function WorkspaceContent() {
   const [activeFileName, setActiveFileName] = useState("index.html");
   const activeFile = files[activeFileName];
 
+  // --- HELPERS ---
+  const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    showToast("Signed out successfully", "info");
+    router.push('/');
+  };
+
   // Initialize App, Theme & Welcome Modal
   useEffect(() => {
     const hideWelcome = localStorage.getItem('hideCodeStreamWelcome');
@@ -138,7 +203,10 @@ function WorkspaceContent() {
   }, [showNewFileModal]);
 
   useEffect(() => {
-    const handleClickOutside = () => setFileContextMenu(null);
+    const handleClickOutside = () => {
+      setFileContextMenu(null);
+      setIsProfileOpen(false);
+    };
     document.addEventListener('click', handleClickOutside);
     return () => document.removeEventListener('click', handleClickOutside);
   }, []);
@@ -236,32 +304,45 @@ function WorkspaceContent() {
     if (data) setChatHistoryList(data);
   }
 
-  async function deleteItem(table: string, id: string) {
-    if (!confirm("Are you sure you want to delete this permanently?")) return;
+  async function confirmDelete() {
+    if (!deleteConfirm) return;
+    const { table, id } = deleteConfirm;
     const { error } = await supabase.from(table).delete().eq('id', id);
     if (!error) {
+      showToast("Deleted permanently", "info");
       if (table === 'notes') fetchNotesHistory();
       if (table === 'chat_history') fetchChatHistory();
       if (activeChatId === id) setActiveChatId(null);
+    } else {
+      showToast("Delete failed", "error");
     }
+    setDeleteConfirm(null);
   }
 
   const deleteVideoHistory = (url: string) => {
     const newHistory = videoHistoryList.filter(v => v.url !== url);
     localStorage.setItem('videoHistory', JSON.stringify(newHistory));
     setVideoHistoryList(newHistory);
+    showToast("Cleared from history", "info");
   }
 
-  async function saveNotes() {
-    if (!user) return alert("Please sign in to save notes to your account.");
-    const title = window.prompt("Enter a title for these notes:", `Notes Session: ${new Date().toLocaleTimeString()}`);
-    if (!title) return;
+  async function handleSaveNotesSubmit() {
+    if (!user) return showToast("Log in to save notes", "error");
+    if (!noteTitleInput.trim()) return showToast("Title is required", "error");
+    
     const { error } = await supabase.from('notes').insert({ 
-      user_id: user.id, title: title, content: notes, updated_at: new Date().toISOString() 
+      user_id: user.id, 
+      title: noteTitleInput, 
+      content: notes, 
+      updated_at: new Date().toISOString() 
     });
+    
     if (!error) {
-      alert("Cloud Sync: Notes saved!");
+      showToast("Notes synced to cloud!", "success");
       fetchNotesHistory();
+      setShowSaveNotesModal(false);
+    } else {
+      showToast("Failed to save notes", "error");
     }
   }
 
@@ -276,13 +357,19 @@ function WorkspaceContent() {
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: userMessage, code: activeFile.value, language: activeFile.language, userId: user?.id, chatId: activeChatId }),
+        body: JSON.stringify({ 
+          message: userMessage, 
+          code: activeFile.value, 
+          language: activeFile.language, 
+          userId: user?.id, 
+          chatId: activeChatId 
+        }),
       });
       const data = await response.json();
       setChatMessages(prev => [...prev, { role: 'ai', content: data.reply || "Error reading backend response." }]);
       if (user) fetchChatHistory();
     } catch (e) {
-      setChatMessages(prev => [...prev, { role: 'ai', content: "Error connecting to backend." }]);
+      showToast("AI connection error", "error");
     } finally {
       setIsAiTyping(false);
     }
@@ -351,12 +438,13 @@ function WorkspaceContent() {
     link.download = activeFile.name;
     link.click();
     URL.revokeObjectURL(url);
+    showToast("File downloaded", "success");
   };
 
   const confirmNewFile = () => {
     const name = newFileNameInput.trim();
     if (!name || files[name]) {
-      alert("Invalid or duplicate filename!");
+      showToast("Invalid or duplicate filename", "error");
       return;
     }
     const ext = name.split('.').pop() || '';
@@ -366,6 +454,7 @@ function WorkspaceContent() {
     setActiveFileName(name);
     setShowNewFileModal(false);
     setNewFileNameInput("");
+    showToast("File created", "success");
   };
 
   const submitRename = (oldName: string) => {
@@ -376,6 +465,7 @@ function WorkspaceContent() {
       delete newFiles[oldName];
       setFiles(newFiles);
       if (activeFileName === oldName) setActiveFileName(newName);
+      showToast("File renamed", "info");
     }
     setRenamingFile(null);
   };
@@ -388,12 +478,11 @@ function WorkspaceContent() {
 
   const handleRightClickDelete = (fileName: string) => {
     setFileContextMenu(null);
-    if (Object.keys(files).length === 1) return alert("You cannot delete your only file.");
-    if (!confirm(`Delete ${fileName}?`)) return;
-    const newFiles = { ...files };
-    delete newFiles[fileName];
-    setFiles(newFiles);
-    if (activeFileName === fileName) setActiveFileName(Object.keys(newFiles)[0]);
+    if (Object.keys(files).length === 1) {
+      showToast("Cannot delete the only file", "error");
+      return;
+    }
+    setDeleteConfirm({ table: 'local', id: fileName, title: fileName });
   }
 
   const closeFile = (e: React.MouseEvent, fileName: string) => {
@@ -406,8 +495,17 @@ function WorkspaceContent() {
   };
 
   return (
-    <div className={`h-screen w-screen overflow-hidden flex flex-col p-2 gap-2 font-sans relative transition-colors duration-300 ${isDarkMode ? 'bg-[#0a0a0a] text-slate-200' : 'bg-slate-100 text-slate-800'}`}>
+    <div className={`h-screen w-screen overflow-hidden flex flex-col p-2 gap-2 font-sans relative transition-colors duration-300 ${isDarkMode ? 'bg-[#0a0a0a] text-slate-200' : 'bg-slate-300 text-slate-800'}`}>
       
+      {/* TOAST NOTIFICATION */}
+      {toast && (
+        <div className={`fixed bottom-6 right-6 z-[1000] flex items-center gap-3 px-5 py-3 rounded-2xl shadow-2xl animate-in slide-in-from-bottom-5 duration-300 ${toast.type === 'error' ? 'bg-red-500 text-white' : toast.type === 'info' ? 'bg-indigo-500 text-white' : 'bg-emerald-500 text-white'}`}>
+          {toast.type === 'success' ? <CheckCircle2 size={18} /> : toast.type === 'error' ? <AlertCircle size={18} /> : <Info size={18} />}
+          <span className="text-sm font-bold">{toast.message}</span>
+          <X size={14} className="ml-2 cursor-pointer opacity-70" onClick={() => setToast(null)} />
+        </div>
+      )}
+
       {/* MOBILE WARNING BANNER */}
       {showMobileWarning && (
         <div className={`md:hidden flex items-center justify-between px-4 py-2 rounded-xl text-xs font-bold shadow-sm shrink-0 ${isDarkMode ? 'bg-orange-500/20 text-orange-400 border border-orange-500/30' : 'bg-orange-100 text-orange-700 border border-orange-200'}`}>
@@ -427,20 +525,19 @@ function WorkspaceContent() {
             
             {/* THEME TOGGLE INSIDE WELCOME MODAL */}
             <button 
-              onClick={toggleTheme} 
+              onClick={(e) => { e.stopPropagation(); toggleTheme(); }} 
               className={`absolute top-6 right-6 p-2 rounded-xl transition-all shadow-sm ${isDarkMode ? 'bg-[#222] text-amber-400 hover:bg-[#333] border border-transparent' : 'bg-slate-50 text-indigo-600 hover:bg-slate-100 border border-slate-200'}`} 
-              title="Toggle Theme"
             >
               {isDarkMode ? <Sun size={20} /> : <Moon size={20} />}
             </button>
 
             <h2 className={`text-2xl font-bold mb-2 pr-10 flex items-center gap-3 ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
-              <FileCode2 className="text-emerald-500" size={28} shrink-0 />
+              <FileCode2 className="text-emerald-500" size={28} />
               Welcome to CodeStream
             </h2>
             <p className={`mb-6 text-sm ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>Your all-in-one cloud workspace for learning and building.</p>
             
-            <div className={`rounded-xl p-5 mb-6 border space-y-4 ${isDarkMode ? 'bg-[#1a1a1a] border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+            <div className={`rounded-xl p-5 mb-6 border space-y-4 ${isDarkMode ? 'bg-[#1a1a1a] border-slate-800' : 'bg-white border-slate-200'}`}>
               <div className="flex items-start gap-3">
                 <Play className="text-indigo-500 mt-1 shrink-0" size={18} />
                 <div>
@@ -505,6 +602,58 @@ function WorkspaceContent() {
         </div>
       )}
 
+      {/* SAVE NOTES MODAL */}
+      {showSaveNotesModal && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowSaveNotesModal(false)} />
+          <div className={`relative border rounded-2xl w-80 shadow-2xl p-6 animate-in zoom-in-95 duration-200 ${isDarkMode ? 'bg-[#1a1a1a] border-slate-700' : 'bg-slate-50 border-slate-300'}`}>
+            <h3 className={`font-bold mb-4 ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>Save Notes</h3>
+            <input 
+              value={noteTitleInput} 
+              onChange={(e) => setNoteTitleInput(e.target.value)} 
+              placeholder="Title..." 
+              className={`w-full border rounded-xl px-4 py-2 outline-none mb-6 text-sm transition-all focus:border-emerald-500 ${isDarkMode ? 'bg-[#0a0a0a] text-white border-slate-700' : 'bg-white text-slate-900 border-slate-300'}`} 
+            />
+            <div className="flex justify-end gap-3">
+              <button onClick={() => setShowSaveNotesModal(false)} className="text-sm font-bold text-slate-500 px-4 py-2">Cancel</button>
+              <button onClick={handleSaveNotesSubmit} className="bg-emerald-600 text-white px-5 py-2 rounded-xl font-bold shadow-md active:scale-95">Save</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE CONFIRMATION MODAL */}
+      {deleteConfirm && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setDeleteConfirm(null)} />
+          <div className={`relative border rounded-2xl w-80 shadow-2xl p-6 animate-in zoom-in-95 duration-200 ${isDarkMode ? 'bg-[#1a1a1a] border-slate-700' : 'bg-slate-50 border-slate-300'}`}>
+            <Trash2 className="text-red-500 mb-4 mx-auto" size={32} />
+            <h3 className={`font-bold text-center mb-2 ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>Confirm Delete?</h3>
+            <p className="text-xs text-center text-slate-500 mb-6 font-medium">Deleting <span className="text-red-400 font-bold">"{deleteConfirm.title}"</span> is permanent.</p>
+            <div className="flex gap-3">
+              <button onClick={() => setDeleteConfirm(null)} className={`flex-grow py-2 rounded-xl text-sm font-bold ${isDarkMode ? 'bg-[#222] text-slate-400' : 'bg-slate-200 text-slate-600'}`}>Cancel</button>
+              <button 
+                onClick={() => {
+                  if(deleteConfirm.table === 'local') {
+                    const newFiles = { ...files };
+                    delete newFiles[deleteConfirm.id];
+                    setFiles(newFiles);
+                    if (activeFileName === deleteConfirm.id) setActiveFileName(Object.keys(newFiles)[0]);
+                    setDeleteConfirm(null);
+                    showToast("File deleted", "info");
+                  } else {
+                    confirmDelete();
+                  }
+                }} 
+                className="flex-grow bg-red-600 text-white py-2 rounded-xl text-sm font-bold active:scale-95 shadow-lg shadow-red-600/20"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* HEADER WITH THEME TOGGLE */}
       <header className={`h-14 rounded-2xl border flex items-center px-6 justify-between shrink-0 shadow-sm transition-colors ${isDarkMode ? 'bg-[#141414] border-slate-800' : 'bg-white border-slate-200'}`}>
         <Link href="/" className="flex items-center gap-3 text-emerald-500 font-bold hover:opacity-80 transition-opacity">
@@ -516,12 +665,26 @@ function WorkspaceContent() {
             {isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
           </button>
           
+          {/* PROFILE / SIGN OUT SECTION */}
           {user && (
-            <div className={`hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs ${isDarkMode ? 'bg-[#222] border-slate-700 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
-              <User size={14} className="text-emerald-500" />
-              {user.email}
+            <div className="relative">
+              <div 
+                onClick={(e) => { e.stopPropagation(); setIsProfileOpen(!isProfileOpen); }}
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${isDarkMode ? 'bg-[#222] border-slate-700 text-slate-300 hover:border-emerald-500' : 'bg-slate-200 border-slate-300 text-slate-600 hover:border-emerald-600'}`}
+              >
+                <User size={14} className="text-emerald-500" />
+                {user.email}
+              </div>
+              {isProfileOpen && (
+                <div className={`absolute top-10 right-0 z-[100] w-40 border rounded-xl shadow-2xl py-2 animate-in fade-in slide-in-from-top-2 duration-200 ${isDarkMode ? 'bg-[#1a1a1a] border-slate-800' : 'bg-white border-slate-200'}`}>
+                  <button onClick={handleSignOut} className="w-full flex items-center gap-2 px-4 py-2 text-xs font-bold text-red-500 hover:bg-red-500/10 transition-colors">
+                    <LogOut size={14} /> Sign Out
+                  </button>
+                </div>
+              )}
             </div>
           )}
+
           <button 
             id="run-code-btn"
             onClick={executeCode} 
@@ -551,7 +714,6 @@ function WorkspaceContent() {
                 <button 
                   onClick={() => setIsVideoHistoryOpen(true)}
                   className="absolute top-4 left-4 z-10 p-2 bg-black/60 hover:bg-black/90 rounded-lg backdrop-blur-md text-white border border-white/10 opacity-0 group-hover/video:opacity-100 transition-all duration-300 shadow-xl"
-                  title="Video History"
                 >
                   <Menu size={18} />
                 </button>
@@ -565,22 +727,33 @@ function WorkspaceContent() {
                   </div>
                 )}
               </Panel>
-              <Separator className={`h-1.5 cursor-row-resize transition-colors ${isDarkMode ? 'bg-[#222] hover:bg-emerald-500' : 'bg-slate-200 hover:bg-emerald-400'}`} />
+              <Separator className={`h-1.5 cursor-row-resize transition-colors ${isDarkMode ? 'bg-[#222] hover:bg-emerald-500' : 'bg-slate-300 hover:bg-emerald-400'}`} />
               <Panel defaultSize="50%" className="p-5 flex flex-col">
                 <div className="flex items-center justify-between mb-3 shrink-0">
                   <h3 className={`text-xs font-bold uppercase tracking-widest flex items-center gap-2 ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                    <Menu size={16} className={`cursor-pointer transition-colors ${isDarkMode ? 'hover:text-emerald-400' : 'hover:text-emerald-600'}`} onClick={() => {fetchNotesHistory(); setIsNotesHistoryOpen(true);}} title="Notes History" /> 
+                    <span title="Notes History">
+                      <Menu 
+                        size={16} 
+                        className={`cursor-pointer transition-colors ${isDarkMode ? 'hover:text-emerald-400' : 'hover:text-emerald-600'}`} 
+                        onClick={() => {fetchNotesHistory(); setIsNotesHistoryOpen(true);}} 
+                      />
+                    </span>
                     My Notes
                   </h3>
-                  <button onClick={saveNotes} className={`text-xs px-3 py-1.5 rounded-md transition-colors font-medium ${isDarkMode ? 'bg-[#222] hover:bg-emerald-600 text-slate-300 hover:text-white' : 'bg-slate-100 hover:bg-emerald-100 text-slate-600 hover:text-emerald-700'}`}>
+                  <button 
+                    onClick={() => {
+                      setNoteTitleInput(`Notes: ${new Date().toLocaleTimeString()}`);
+                      setShowSaveNotesModal(true);
+                    }} 
+                    className={`text-xs px-3 py-1.5 rounded-md transition-colors font-medium ${isDarkMode ? 'bg-[#222] hover:bg-emerald-600 text-slate-300 hover:text-white' : 'bg-slate-100 hover:bg-emerald-100 text-slate-600 hover:text-emerald-700'}`}
+                  >
                     Save Notes
                   </button>
                 </div>
                 <textarea 
-                  className={`flex-grow w-full p-4 rounded-xl border focus:outline-none focus:border-indigo-500 resize-none font-medium transition-colors ${isDarkMode ? 'bg-[#0a0a0a] text-slate-300 border-[#222]' : 'bg-slate-50 text-slate-800 border-slate-200'}`} 
+                  className={`flex-grow w-full p-4 rounded-xl border focus:outline-none focus:border-indigo-500 resize-none font-medium transition-colors bg-transparent ${isDarkMode ? 'border-slate-800 text-slate-300' : 'border-slate-300 text-slate-800'}`} 
                   value={notes} 
                   onChange={(e) => setNotes(e.target.value)} 
-                  placeholder="Notes are automatically saved to your account..."
                 />
               </Panel>
             </Group>
@@ -652,10 +825,10 @@ function WorkspaceContent() {
                 </div>
               </Panel>
               
-              <Separator className={`h-1.5 cursor-row-resize transition-colors ${isDarkMode ? 'bg-[#222] hover:bg-emerald-500' : 'bg-slate-200 hover:bg-emerald-400'}`} />
+              <Separator className={`h-1.5 cursor-row-resize transition-colors ${isDarkMode ? 'bg-[#222] hover:bg-emerald-500' : 'bg-slate-300 hover:bg-emerald-400'}`} />
               
-              <Panel defaultSize="30%" className={`flex flex-col transition-colors ${isDarkMode ? 'bg-[#0a0a0a]' : 'bg-slate-50'}`}>
-                <div className={`flex items-center justify-between border-b shrink-0 pr-4 transition-colors ${isDarkMode ? 'bg-[#141414] border-slate-800 text-slate-300' : 'bg-slate-100 border-slate-200 text-slate-600'}`}>
+              <Panel defaultSize="30%" className={`flex flex-col transition-colors ${isDarkMode ? 'bg-[#0a0a0a]' : 'bg-white'}`}>
+                <div className={`flex items-center justify-between border-b shrink-0 pr-4 transition-colors ${isDarkMode ? 'bg-[#141414] border-slate-800 text-slate-300' : 'bg-slate-100 border-slate-300 text-slate-600'}`}>
                   <div className="flex items-center">
                     <button onClick={() => setActiveBottomPanel("terminal")} className={`px-4 py-2 text-[10px] font-bold uppercase tracking-widest flex items-center border-b-2 transition-colors ${activeBottomPanel === 'terminal' ? (isDarkMode ? 'border-emerald-500 text-emerald-400 bg-[#1e1e1e]' : 'border-emerald-500 text-emerald-600 bg-white') : 'border-transparent hover:text-slate-400'}`}>
                       <Terminal size={12} className="mr-2" /> Terminal
@@ -696,25 +869,37 @@ function WorkspaceContent() {
           {isChatOpen && (
             <>
               <Separator className={`w-2 cursor-col-resize mx-1 rounded-full transition-colors ${isDarkMode ? 'bg-transparent hover:bg-indigo-500' : 'bg-transparent hover:bg-indigo-400'}`} />
-              <Panel defaultSize="25%" className={`rounded-2xl border flex flex-col transition-colors ${isDarkMode ? 'bg-[#141414] border-slate-800' : 'bg-white border-slate-200'}`}>
-                <div className={`h-14 border-b flex items-center justify-between px-5 font-bold transition-colors ${isDarkMode ? 'bg-[#1a1a1a] border-slate-800 text-white' : 'bg-slate-100 border-slate-200 text-slate-800'}`}>
+              <Panel defaultSize="25%" className={`rounded-2xl border flex flex-col transition-colors ${isDarkMode ? 'bg-[#141414] border-slate-800' : 'bg-white border-slate-300'}`}>
+                <div className={`h-14 border-b flex items-center justify-between px-5 font-bold transition-colors ${isDarkMode ? 'bg-[#1a1a1a] border-slate-800 text-white' : 'bg-slate-50 border-slate-200 text-slate-800'}`}>
                   <span>AI Assistant</span>
                   <div className="flex items-center gap-3">
-                    <Menu size={16} className={`cursor-pointer transition-colors ${isDarkMode ? 'text-slate-400 hover:text-indigo-400' : 'text-slate-500 hover:text-indigo-600'}`} onClick={() => {fetchChatHistory(); setIsChatHistoryOpen(true);}} title="Chat History" />
-                    <X size={18} className={`cursor-pointer transition-colors ${isDarkMode ? 'text-slate-400 hover:text-red-400' : 'text-slate-500 hover:text-red-500'}`} onClick={() => setIsChatOpen(false)} title="Close Chat" />
+                    <span title="Chat History">
+                      <Menu 
+                        size={16} 
+                        className={`cursor-pointer transition-colors ${isDarkMode ? 'text-slate-400 hover:text-indigo-400' : 'text-slate-500 hover:text-indigo-600'}`} 
+                        onClick={() => {fetchChatHistory(); setIsChatHistoryOpen(true);}} 
+                      />
+                    </span>
+                    <span title="Close Chat">
+                      <X 
+                        size={18} 
+                        className={`cursor-pointer transition-colors ${isDarkMode ? 'text-slate-400 hover:text-red-400' : 'text-slate-500 hover:text-red-500'}`} 
+                        onClick={() => setIsChatOpen(false)} 
+                      />
+                    </span>
                   </div>
                 </div>
-                <div className="flex-grow p-5 text-sm space-y-4 overflow-y-auto scroll-smooth custom-scrollbar">
+                <div className="flex-grow p-5 text-sm space-y-4 overflow-y-auto scroll-smooth">
                   {chatMessages.map((m, i) => (
                     <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                      <div className={`p-3 rounded-2xl max-w-[85%] leading-relaxed shadow-sm whitespace-pre-wrap ${m.role === 'user' ? 'bg-indigo-600 text-white rounded-tr-none' : (isDarkMode ? 'bg-[#222] border border-slate-800 text-slate-300 rounded-tl-none' : 'bg-slate-50 border border-slate-200 text-slate-800 rounded-tl-none')}`}>
+                      <div className={`p-3 rounded-2xl max-w-[85%] leading-relaxed shadow-sm whitespace-pre-wrap ${m.role === 'user' ? 'bg-indigo-600 text-white rounded-tr-none' : (isDarkMode ? 'bg-[#222] border border-slate-800 text-slate-300 rounded-tl-none' : 'bg-white border border-slate-200 text-slate-800 rounded-tl-none')}`}>
                         {m.content}
                       </div>
                     </div>
                   ))}
                   {isAiTyping && (
                     <div className="flex justify-start">
-                      <div className={`p-3 rounded-2xl rounded-tl-none flex gap-2 items-center italic ${isDarkMode ? 'bg-[#222] border border-slate-800 text-slate-400' : 'bg-slate-50 border border-slate-200 text-slate-500'}`}>
+                      <div className={`p-3 rounded-2xl rounded-tl-none flex gap-2 items-center italic ${isDarkMode ? 'bg-[#222] border border-slate-800 text-slate-400' : 'bg-white border border-slate-200 text-slate-500'}`}>
                         <Loader2 size={12} className="animate-spin" /> Gemini is thinking...
                       </div>
                     </div>
@@ -722,9 +907,9 @@ function WorkspaceContent() {
                 </div>
                 
                 {/* NEW TEXTAREA INPUT FOR SHIFT+ENTER */}
-                <div className={`p-4 border-t flex gap-2 items-end transition-colors ${isDarkMode ? 'bg-[#1a1a1a] border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+                <div className={`p-4 border-t flex gap-2 items-end transition-colors ${isDarkMode ? 'bg-[#1a1a1a] border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                   <textarea 
-                    className={`flex-grow rounded-xl px-4 py-2.5 text-sm outline-none transition-all shadow-inner resize-none custom-scrollbar ${isDarkMode ? 'bg-[#0a0a0a] text-white border border-[#333] focus:border-indigo-500' : 'bg-white text-slate-900 border border-slate-300 focus:border-indigo-500'}`}
+                    className={`flex-grow rounded-xl p-2.5 text-sm outline-none transition-all shadow-inner resize-none bg-transparent ${isDarkMode ? 'border-slate-700 text-white' : 'border-slate-300 text-slate-900'}`}
                     placeholder="Ask about your code..."
                     value={chatInput} 
                     onChange={e => setChatInput(e.target.value)}
@@ -751,12 +936,8 @@ function WorkspaceContent() {
           className={`fixed z-50 border rounded-lg shadow-2xl py-1 w-36 overflow-hidden animate-in fade-in zoom-in duration-100 ${isDarkMode ? 'bg-[#1e1e1e] border-slate-700' : 'bg-white border-slate-200'}`}
           style={{ top: fileContextMenu.y, left: fileContextMenu.x }}
         >
-          <button onClick={() => handleRightClickRename(fileContextMenu.name)} className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${isDarkMode ? 'text-slate-300 hover:bg-indigo-600 hover:text-white' : 'text-slate-700 hover:bg-indigo-100'}`}>
-            <Edit2 size={14} /> Rename
-          </button>
-          <button onClick={() => handleRightClickDelete(fileContextMenu.name)} className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 border-t ${isDarkMode ? 'text-red-400 hover:bg-red-500 hover:text-white border-slate-800' : 'text-red-500 hover:bg-red-50 border-slate-100'}`}>
-            <Trash2 size={14} /> Delete
-          </button>
+          <button onClick={() => handleRightClickRename(fileContextMenu.name)} className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${isDarkMode ? 'text-slate-300 hover:bg-indigo-600 hover:text-white' : 'text-slate-700 hover:bg-indigo-100'}`}><Edit2 size={14} /> Rename</button>
+          <button onClick={() => handleRightClickDelete(fileContextMenu.name)} className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 border-t ${isDarkMode ? 'text-red-400 hover:bg-red-500 hover:text-white border-slate-800' : 'text-red-500 hover:bg-red-50 border-slate-100'}`}><Trash2 size={14} /> Delete</button>
         </div>
       )}
 
@@ -768,17 +949,17 @@ function WorkspaceContent() {
       ].map((menu, idx) => menu.open && (
         <div key={idx} className={`fixed inset-0 z-50 flex ${idx === 1 ? 'justify-end' : ''}`}>
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => menu.set(false)} />
-          <div className={`relative w-85 border-${idx === 1 ? 'l' : 'r'} h-full flex flex-col shadow-2xl animate-in ${idx === 1 ? 'slide-in-from-right' : 'slide-in-from-left'} duration-300 ${isDarkMode ? 'bg-[#111] border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+          <div className={`relative w-85 border-${idx === 1 ? 'l' : 'r'} h-full flex flex-col shadow-2xl animate-in ${idx === 1 ? 'slide-in-from-right' : 'slide-in-from-left'} duration-300 ${isDarkMode ? 'bg-[#111] border-slate-800 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'}`}>
             <div className={`h-16 border-b flex items-center justify-between px-6 ${isDarkMode ? 'bg-[#181818] border-slate-800' : 'bg-white border-slate-200'}`}>
               <h2 className={`font-bold text-lg ${isDarkMode ? 'text-white' : 'text-slate-800'}`}>{menu.title}</h2>
               <X size={20} className="cursor-pointer hover:text-red-500 transition-colors text-slate-400" onClick={() => menu.set(false)} />
             </div>
-            <div className="flex-grow overflow-y-auto p-5 space-y-4 custom-scrollbar">
+            <div className="flex-grow overflow-y-auto p-5 space-y-4">
               {menu.list.length === 0 ? (
                 <div className="text-center py-10 text-slate-500 italic">No history found yet...</div>
               ) : (
                 menu.list.map((item: any, i: number) => (
-                  <div key={item.id || i} className={`p-4 rounded-xl border flex justify-between items-center group/item transition-all ${isDarkMode ? `bg-[#1e1e1e] border-slate-800 hover:border-${idx === 1 ? 'indigo' : idx === 2 ? 'orange' : 'emerald'}-500/50` : `bg-white border-slate-200 hover:shadow-md hover:border-${idx === 1 ? 'indigo' : idx === 2 ? 'orange' : 'emerald'}-400`}`}>
+                  <div key={item.id || i} className={`p-4 rounded-xl border flex justify-between items-center group/item transition-all ${isDarkMode ? `bg-[#1e1e1e] border-slate-800 hover:border-${idx === 1 ? 'indigo' : idx === 2 ? 'orange' : 'emerald'}-500/50` : `bg-white border-slate-200 hover:shadow-md hover:border-slate-400`}`}>
                     <div className="flex-grow cursor-pointer" onClick={() => { 
                       if(menu.type === 'notes') setNotes(item.content); 
                       else if(menu.type === 'chat') { setChatMessages(item.messages); setActiveChatId(item.id); } 
@@ -789,7 +970,7 @@ function WorkspaceContent() {
                       {/* FULL TEXT LAYOUT FOR VIDEO HISTORY */}
                       {menu.type === 'video' ? (
                         <div className="flex flex-col w-full pr-4">
-                          <h4 className="text-sm font-semibold text-orange-500" title={item.title}>
+                          <h4 className="text-sm font-semibold text-orange-500 break-words whitespace-normal" title={item.title}>
                             {item.title}
                           </h4>
                           <p className="text-[10px] text-slate-500 mt-1 uppercase tracking-tighter">
@@ -806,7 +987,16 @@ function WorkspaceContent() {
                       )}
                     </div>
                     
-                    <button onClick={() => menu.type === 'video' ? deleteVideoHistory(item.url) : deleteItem(menu.type === 'notes' ? 'notes' : 'chat_history', item.id)} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-500/10 rounded-lg opacity-0 group-hover/item:opacity-100 transition-all">
+                    <button 
+                      onClick={() => {
+                        if(menu.type === 'video') {
+                          deleteVideoHistory(item.url);
+                        } else {
+                          setDeleteConfirm({ table: menu.type === 'notes' ? 'notes' : 'chat_history', id: item.id, title: item.title });
+                        }
+                      }} 
+                      className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-500/10 rounded-lg opacity-0 group-hover/item:opacity-100 transition-all"
+                    >
                       <Trash2 size={14} />
                     </button>
                   </div>
@@ -821,5 +1011,5 @@ function WorkspaceContent() {
 }
 
 export default function WorkspacePage() {
-  return <Suspense fallback={<div className="h-screen bg-black flex items-center justify-center text-emerald-400 font-mono animate-pulse">Initializing Studio...</div>}><WorkspaceContent /></Suspense>;
+  return <Suspense fallback={<div className="h-screen bg-black flex items-center justify-center text-emerald-400 font-mono animate-pulse">Initializing CodeStream Studio...</div>}><WorkspaceContent /></Suspense>;
 }
